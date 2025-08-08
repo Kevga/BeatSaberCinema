@@ -11,7 +11,7 @@ using UnityEngine.Video;
 
 namespace BeatSaberCinema
 {
-	public class PlaybackController: MonoBehaviour
+	public class PlaybackController : MonoBehaviour
 	{
 		public enum Scene { SoloGameplay, MultiplayerGameplay, Menu, Other }
 		private Scene _activeScene = Scene.Other;
@@ -33,6 +33,8 @@ namespace BeatSaberCinema
 		private DateTime _audioSourceStartTime;
 		private float _offsetAfterPrepare;
 		private Stopwatch? _playbackDelayStopwatch;
+		private GameObject? _videoPlayerGameObject;
+		private VideoConfig? _lastErrorVideoConfig;
 
 		public VideoConfig? VideoConfig { get; private set; }
 
@@ -67,11 +69,9 @@ namespace BeatSaberCinema
 				return;
 			}
 			Instance = this;
+			ResetPlayer();
 
-			VideoPlayer = gameObject.AddComponent<CustomVideoPlayer>();
 			LightController = gameObject.AddComponent<LightController>();
-			VideoPlayer.Player.frameReady += FrameReady;
-			VideoPlayer.Player.sendFrameReadyEvents = true;
 			BSEvents.gameSceneActive += GameSceneActive;
 			BSEvents.gameSceneLoaded += GameSceneLoaded;
 			BSEvents.songPaused += PauseVideo;
@@ -79,7 +79,6 @@ namespace BeatSaberCinema
 			BSEvents.lateMenuSceneLoadedFresh += OnMenuSceneLoadedFresh;
 			BSEvents.menuSceneLoaded += OnMenuSceneLoaded;
 			VideoLoader.ConfigChanged += OnConfigChanged;
-			VideoPlayer.Player.prepareCompleted += OnPrepareComplete;
 			Events.DifficultySelected += DifficultySelected;
 			DontDestroyOnLoad(gameObject);
 
@@ -141,7 +140,7 @@ namespace BeatSaberCinema
 
 			ResyncVideo();
 			VideoPlayer.Player.frameReady += PlayerStartedAfterResync;
-			Log.Debug("Applying offset: "+offset);
+			Log.Debug("Applying offset: " + offset);
 		}
 
 		private void PlayerStartedAfterResync(VideoPlayer player, long frame)
@@ -242,7 +241,7 @@ namespace BeatSaberCinema
 			if (frame % 120 == 0)
 			{
 				Log.Debug("Frame: " + frame + " - Player: " + Util.FormatFloat((float) playerTime) + " - AudioSource: " +
-				          Util.FormatFloat(audioSourceTime) + " - Error (ms): " + Math.Round(error * 1000));
+						Util.FormatFloat(audioSourceTime) + " - Error (ms): " + Math.Round(error * 1000));
 			}
 
 			if (VideoConfig.endVideoAt.HasValue)
@@ -424,7 +423,7 @@ namespace BeatSaberCinema
 			else
 			{
 				VideoPlayer.VolumeScale = _settingsManager.settings.audio.volume;
-	            VideoPlayer.screenController.OnGameSceneLoadedFresh();
+				VideoPlayer.screenController.OnGameSceneLoadedFresh();
 			}
 		}
 
@@ -668,7 +667,7 @@ namespace BeatSaberCinema
 
 			if (VideoConfig == null || !VideoConfig.IsPlayable)
 			{
-				Log.Debug("No video configured or video is not playable: "+VideoConfig?.VideoPath);
+				Log.Debug("No video configured or video is not playable: " + VideoConfig?.VideoPath);
 
 				if (SettingsStore.Instance.CoverEnabled && (VideoConfig?.forceEnvironmentModifications == null || VideoConfig.forceEnvironmentModifications == false))
 				{
@@ -845,7 +844,7 @@ namespace BeatSaberCinema
 				if (BS_Utils.Plugin.LevelData.GameplayCoreSceneSetupData?.practiceSettings != null)
 				{
 					songSpeed = BS_Utils.Plugin.LevelData.GameplayCoreSceneSetupData.practiceSettings.songSpeedMul;
-					if ((totalOffset+startTime) < 0)
+					if ((totalOffset + startTime) < 0)
 					{
 						totalOffset /= (songSpeed * VideoConfig.PlaybackSpeed);
 					}
@@ -929,7 +928,7 @@ namespace BeatSaberCinema
 		//TODO Using a stopwatch will not work properly when seeking in the map (e.g. IntroSkip, PracticePlugin)
 		private IEnumerator PlayVideoDelayedCoroutine(float delayStartTime)
 		{
-			Log.Debug("Waiting for "+delayStartTime+" seconds before playing video");
+			Log.Debug("Waiting for " + delayStartTime + " seconds before playing video");
 			_playbackDelayStopwatch ??= new Stopwatch();
 			_playbackDelayStopwatch.Start();
 			VideoPlayer.Pause();
@@ -937,7 +936,7 @@ namespace BeatSaberCinema
 			VideoPlayer.Player.time = 0;
 			var ticksUntilStart = (delayStartTime) * TimeSpan.TicksPerSecond;
 			yield return new WaitUntil(() => _playbackDelayStopwatch.ElapsedTicks >= ticksUntilStart);
-			Log.Debug("Elapsed ms: "+_playbackDelayStopwatch.ElapsedMilliseconds);
+			Log.Debug("Elapsed ms: " + _playbackDelayStopwatch.ElapsedMilliseconds);
 			_playbackDelayStopwatch.Stop();
 			_playbackDelayStopwatch.Reset();
 
@@ -1002,7 +1001,7 @@ namespace BeatSaberCinema
 				timeout.Stop();
 				if (timeout.HasTimedOut && Util.IsFileLocked(videoFileInfo))
 				{
-					Log.Warn("Video file locked: "+videoPath);
+					Log.Warn("Video file locked: " + videoPath);
 				}
 			}
 
@@ -1131,6 +1130,84 @@ namespace BeatSaberCinema
 			{
 				Log.Debug($"Not playing song preview, because delay was too long. Remaining preview time: {_previewTimeRemaining}");
 			}
+		}
+
+		private void RetryIfNotSameVideo(string message)
+		{
+			var songMayBeDeleted = message.Contains("VideoPlayer cannot play url");
+			var isRetryable = _lastErrorVideoConfig != VideoConfig;
+			if (songMayBeDeleted && isRetryable)
+			{
+				Log.Info($"Song may be deleted, retry by error: {message}");
+			}
+			else
+			{
+				Log.Error($"Video player error: {message}");
+			}
+
+			if (isRetryable)
+			{
+				_lastErrorVideoConfig = VideoConfig;
+				if (VideoConfig != null)
+				{
+					VideoConfig.ErrorMessage = null;
+				}
+				ResetPlayer();
+
+				return;
+			}
+
+			StopPlayback();
+
+			if (VideoConfig != null)
+			{
+				DisplayError(message, VideoConfig);
+			}
+		}
+
+		private void DisplayError(string message, VideoConfig config)
+		{
+			config.UpdateDownloadState();
+			config.ErrorMessage = "Cinema playback error.";
+			if (message.Contains("Unexpected error code (10)") && SystemInfo.graphicsDeviceVendor == "NVIDIA")
+			{
+				config.ErrorMessage += " Try disabling NVIDIA Fast Sync.";
+			}
+			else if (message.Contains("It seems that the Microsoft Media Foundation is not installed on this machine"))
+			{
+				config.ErrorMessage += " Install Microsoft Media Foundation.";
+			}
+			else
+			{
+				config.ErrorMessage += " See logs for details.";
+			}
+
+			VideoMenu.Instance?.SetupLevelDetailView(config);
+		}
+
+		private void ResetPlayer()
+		{
+			Destroy(_videoPlayerGameObject);
+
+			var playerGameObject = new GameObject("CinemaVideoPlayer");
+			VideoPlayer = CreateVideoPlayer(playerGameObject);
+			DontDestroyOnLoad(playerGameObject);
+			_videoPlayerGameObject = playerGameObject;
+
+			if (VideoConfig != null)
+			{
+				PrepareVideo(VideoConfig);
+			}
+		}
+
+		private CustomVideoPlayer CreateVideoPlayer(GameObject gameObject)
+		{
+			var videoPlayer = gameObject.AddComponent<CustomVideoPlayer>();
+			videoPlayer.Player.frameReady += FrameReady;
+			videoPlayer.Player.sendFrameReadyEvents = true;
+			videoPlayer.Player.prepareCompleted += OnPrepareComplete;
+			videoPlayer.OnError += RetryIfNotSameVideo;
+			return videoPlayer;
 		}
 	}
 }
