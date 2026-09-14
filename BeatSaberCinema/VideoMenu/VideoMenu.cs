@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using BeatmapEditor3D.DataModels;
@@ -76,8 +76,8 @@ namespace BeatSaberCinema
 
 		private BeatmapLevel? _currentLevel;
 		private bool _currentLevelIsPlaylistSong;
-		private ExtraSongData? _extraSongData;
-		private ExtraSongData.DifficultyData? _difficultyData;
+		private SongData? _extraSongData;
+		private SongData.DifficultyData? _difficultyData;
 		private VideoConfig? _currentVideo;
 		private bool _videoMenuActive;
 		private int _selectedCell;
@@ -212,8 +212,8 @@ namespace BeatSaberCinema
 			_deleteButton.interactable = state;
 			_deleteVideoButton.interactable = state;
 			_searchButton.gameObject.SetActive(_currentLevel != null &&
-			                                   !VideoLoader.IsDlcSong(_currentLevel) &&
-			                                   _downloadController.LibrariesAvailable());
+											   !VideoLoader.IsDlcSong(_currentLevel) &&
+											   _downloadController.LibrariesAvailable());
 			_previewButtonText.text = PlaybackController.Instance.IsPreviewPlaying ? "Stop preview" : "Preview";
 
 			if (_currentLevel != null && VideoLoader.IsDlcSong(_currentLevel) && _downloadController.LibrariesAvailable())
@@ -960,8 +960,15 @@ namespace BeatSaberCinema
 				return;
 			}
 
+			var levelPath = VideoLoader.GetLevelPath(_currentLevel);
+			if (levelPath == null)
+			{
+				Log.Error($"Cannot download video: no custom song folder found for {_currentLevel.levelID}");
+				return;
+			}
+
 			_downloadButton.interactable = false;
-			var config = new VideoConfig(_searchController.SearchResults[_selectedCell], VideoLoader.GetLevelPath(_currentLevel)) { NeedsToSave = true };
+			var config = new VideoConfig(_searchController.SearchResults[_selectedCell], levelPath) { NeedsToSave = true };
 			VideoLoader.AddConfigToCache(config, _currentLevel);
 			_searchController.StopSearch();
 			_downloadController.StartDownload(config, SettingsStore.Instance.QualityMode);

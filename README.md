@@ -321,6 +321,8 @@ Cinema intentionally ignores any global youtube-dl config you might have created
 
 ## Contributing
 
+For the Beat Saber **1.40.8** development build, dependency versions, regression checks, and remaining gameplay validation, see [the compatibility notes](docs/1.40.8.md).
+
 I'd gladly accept pull requests if you want to help out. To set up the development environment, create a file called `BeatSaberCinema.csproj.user` with the following content, and change the path where your Beat Saber installation is located, if necessary:
 
 ```
