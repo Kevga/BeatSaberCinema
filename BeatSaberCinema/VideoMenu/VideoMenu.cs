@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using BeatmapEditor3D.DataModels;
@@ -960,8 +960,15 @@ namespace BeatSaberCinema
 				return;
 			}
 
+			var levelPath = VideoLoader.GetLevelPath(_currentLevel);
+			if (levelPath == null)
+			{
+				Log.Error($"Cannot download video: no custom song folder found for {_currentLevel.levelID}");
+				return;
+			}
+
 			_downloadButton.interactable = false;
-			var config = new VideoConfig(_searchController.SearchResults[_selectedCell], VideoLoader.GetLevelPath(_currentLevel)) { NeedsToSave = true };
+			var config = new VideoConfig(_searchController.SearchResults[_selectedCell], levelPath) { NeedsToSave = true };
 			VideoLoader.AddConfigToCache(config, _currentLevel);
 			_searchController.StopSearch();
 			_downloadController.StartDownload(config, SettingsStore.Instance.QualityMode);

@@ -28,7 +28,7 @@ namespace BeatSaberCinema.Patches
 					return;
 				}
 
-				var songData = Collections.GetCustomLevelSongData(Collections.GetCustomLevelHash(__instance._beatmapLevel.levelID));
+				var songData = Collections.GetCustomLevelSongData(__instance._beatmapLevel.levelID);
 				if (songData == null)
 				{
 					return;

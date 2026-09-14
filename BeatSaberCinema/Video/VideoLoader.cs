@@ -141,10 +141,10 @@ namespace BeatSaberCinema
 			}
 		}
 
-		public static string GetConfigPath(BeatmapLevel level)
+		public static string? GetConfigPath(BeatmapLevel level)
 		{
 			var levelPath = GetLevelPath(level);
-			return Path.Combine(levelPath, CONFIG_FILENAME);
+			return levelPath == null ? null : GetConfigPath(levelPath);
 		}
 
 		public static string GetConfigPath(string levelPath)
@@ -207,6 +207,11 @@ namespace BeatSaberCinema
 		public static void SetupFileSystemWatcher(BeatmapLevel level)
 		{
 			var levelPath = GetLevelPath(level);
+			if (levelPath == null)
+			{
+				StopFileSystemWatcher();
+				return;
+			}
 			ListenForConfigChanges(levelPath);
 		}
 
@@ -357,6 +362,10 @@ namespace BeatSaberCinema
 
 			VideoConfig? videoConfig = null;
 			var levelPath = GetLevelPath(level);
+			if (levelPath == null)
+			{
+				return null;
+			}
 			if (Directory.Exists(levelPath))
 			{
 				videoConfig = LoadConfig(GetConfigPath(levelPath));
@@ -379,9 +388,21 @@ namespace BeatSaberCinema
 			return videoConfig ?? GetConfigFromBundledConfigs(level);
 		}
 
-		[Obsolete("Obsolete")]
-		public static string GetLevelPath(BeatmapLevel level)
+		public static string? GetLevelPath(BeatmapLevel level)
 		{
+			if (!level.hasPrecalculatedData)
+			{
+				// SongCore 3.15 stores custom folders in the game loader, keyed by full level ID.
+				// Missing metadata must not fall back to an OST or relative download directory.
+				var loader = Loader.CustomLevelLoader;
+				if (loader != null && loader._loadedBeatmapSaveData.TryGetValue(level.levelID, out var saveData))
+				{
+					var path = saveData.customLevelFolderInfo.folderPath;
+					return string.IsNullOrEmpty(path) ? null : path;
+				}
+				return null;
+			}
+
 			var songName = level.songName.Trim();
 			songName = Util.ReplaceIllegalFilesystemChars(songName);
 			return Path.Combine(Environment.CurrentDirectory, "Beat Saber_Data", "CustomLevels", OST_DIRECTORY_NAME, songName);
